@@ -1,0 +1,847 @@
+--[[
+    Wizard UI Compatibility Library
+    Clean standalone reimplementation of the classic Coastified/Wizard API.
+
+    Supported API:
+      local Library = ...
+      local Window = Library:NewWindow("Window")
+      local Section = Window:NewSection("Section")
+
+      Section:CreateButton(name, callback)
+      Section:CreateToggle(name, callback)
+      Section:CreateSlider(name, min, max, default, precise, callback)
+      Section:CreateTextbox(name, callback)
+      Section:CreateDropdown(name, options, preset, callback)
+      Section:CreateColorPicker(name, defaultColor, callback)
+      Section:CreateLabel(text)
+
+    RightControl toggles the entire UI.
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+
+local function safeCallback(callback, ...)
+    if type(callback) ~= "function" then
+        return
+    end
+
+    local ok, err = pcall(callback, ...)
+    if not ok then
+        warn("[Wizard UI] Callback error:", err)
+    end
+end
+
+local function removeSpaces(str)
+    return tostring(str):gsub("%s+", "")
+end
+
+local function tween(object, duration, properties)
+    local info = TweenInfo.new(
+        duration or 0.2,
+        Enum.EasingStyle.Quart,
+        Enum.EasingDirection.Out
+    )
+    local t = TweenService:Create(object, info, properties)
+    t:Play()
+    return t
+end
+
+local function corner(parent, radius)
+    local uiCorner = Instance.new("UICorner")
+    uiCorner.CornerRadius = UDim.new(0, radius or 5)
+    uiCorner.Parent = parent
+    return uiCorner
+end
+
+local function stroke(parent, transparency)
+    local uiStroke = Instance.new("UIStroke")
+    uiStroke.Color = Color3.fromRGB(65, 65, 65)
+    uiStroke.Transparency = transparency or 0.25
+    uiStroke.Thickness = 1
+    uiStroke.Parent = parent
+    return uiStroke
+end
+
+local function getGuiParent()
+    if type(gethui) == "function" then
+        local ok, result = pcall(gethui)
+        if ok and result then
+            return result
+        end
+    end
+
+    local coreGui = game:GetService("CoreGui")
+    local test = Instance.new("Folder")
+    local ok = pcall(function()
+        test.Parent = coreGui
+    end)
+    test:Destroy()
+
+    if ok then
+        return coreGui
+    end
+
+    if LocalPlayer then
+        return LocalPlayer:WaitForChild("PlayerGui")
+    end
+
+    return game:GetService("StarterGui")
+end
+
+local existing
+pcall(function()
+    existing = getGuiParent():FindFirstChild("CoastifiedLibrary")
+end)
+
+if existing then
+    existing:Destroy()
+end
+
+local CoastifiedLibrary = Instance.new("ScreenGui")
+CoastifiedLibrary.Name = "CoastifiedLibrary"
+CoastifiedLibrary.ResetOnSpawn = false
+CoastifiedLibrary.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+CoastifiedLibrary.Parent = getGuiParent()
+
+local Container = Instance.new("Frame")
+Container.Name = "Container"
+Container.BackgroundTransparency = 1
+Container.Size = UDim2.fromScale(1, 1)
+Container.Parent = CoastifiedLibrary
+
+local Library = {}
+Library.Gui = CoastifiedLibrary
+Library.Container = Container
+Library.ToggleKey = Enum.KeyCode.RightControl
+
+local nextWindowX = 20
+local nextWindowY = 90
+
+function Library:SetVisible(value)
+    CoastifiedLibrary.Enabled = not not value
+end
+
+function Library:Toggle()
+    CoastifiedLibrary.Enabled = not CoastifiedLibrary.Enabled
+end
+
+function Library:Destroy()
+    CoastifiedLibrary:Destroy()
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed then
+        return
+    end
+
+    if input.KeyCode == Library.ToggleKey then
+        Library:Toggle()
+    end
+end)
+
+local function makeDraggable(frame, dragHandle)
+    local dragging = false
+    local dragStart
+    local startPosition
+    local dragInput
+
+    dragHandle = dragHandle or frame
+    dragHandle.Active = true
+
+    dragHandle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPosition = frame.Position
+
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+
+    dragHandle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging and dragStart and startPosition then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(
+                startPosition.X.Scale,
+                startPosition.X.Offset + delta.X,
+                startPosition.Y.Scale,
+                startPosition.Y.Offset + delta.Y
+            )
+        end
+    end)
+end
+
+function Library:NewWindow(name)
+    name = tostring(name or "Window")
+
+    local Window = Instance.new("Frame")
+    Window.Name = removeSpaces(name) .. "Window"
+    Window.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    Window.BorderSizePixel = 0
+    Window.Position = UDim2.fromOffset(nextWindowX, nextWindowY)
+    Window.Size = UDim2.fromOffset(180, 34)
+    Window.AutomaticSize = Enum.AutomaticSize.Y
+    Window.ClipsDescendants = true
+    Window.Parent = Container
+    corner(Window, 6)
+    stroke(Window, 0.35)
+
+    nextWindowX += 195
+    if nextWindowX > 800 then
+        nextWindowX = 20
+        nextWindowY += 80
+    end
+
+    local Topbar = Instance.new("Frame")
+    Topbar.Name = "Topbar"
+    Topbar.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    Topbar.BorderSizePixel = 0
+    Topbar.Size = UDim2.new(1, 0, 0, 34)
+    Topbar.Parent = Window
+
+    local WindowTitle = Instance.new("TextLabel")
+    WindowTitle.Name = "WindowTitle"
+    WindowTitle.BackgroundTransparency = 1
+    WindowTitle.Position = UDim2.fromOffset(10, 0)
+    WindowTitle.Size = UDim2.new(1, -44, 1, 0)
+    WindowTitle.Font = Enum.Font.SourceSansBold
+    WindowTitle.Text = name
+    WindowTitle.TextColor3 = Color3.fromRGB(245, 245, 245)
+    WindowTitle.TextSize = 17
+    WindowTitle.TextXAlignment = Enum.TextXAlignment.Left
+    WindowTitle.Parent = Topbar
+
+    local WindowToggle = Instance.new("TextButton")
+    WindowToggle.Name = "WindowToggle"
+    WindowToggle.BackgroundTransparency = 1
+    WindowToggle.Position = UDim2.new(1, -34, 0, 0)
+    WindowToggle.Size = UDim2.fromOffset(34, 34)
+    WindowToggle.Font = Enum.Font.SourceSansBold
+    WindowToggle.Text = "-"
+    WindowToggle.TextColor3 = Color3.fromRGB(245, 245, 245)
+    WindowToggle.TextSize = 19
+    WindowToggle.AutoButtonColor = false
+    WindowToggle.Parent = Topbar
+
+    local Body = Instance.new("Frame")
+    Body.Name = "Body"
+    Body.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+    Body.BorderSizePixel = 0
+    Body.Position = UDim2.fromOffset(0, 34)
+    Body.Size = UDim2.new(1, 0, 0, 0)
+    Body.AutomaticSize = Enum.AutomaticSize.Y
+    Body.Parent = Window
+
+    local BodyLayout = Instance.new("UIListLayout")
+    BodyLayout.Name = "Sorter"
+    BodyLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    BodyLayout.Padding = UDim.new(0, 1)
+    BodyLayout.Parent = Body
+
+    local isOpen = true
+
+    WindowToggle.MouseButton1Click:Connect(function()
+        isOpen = not isOpen
+        Body.Visible = isOpen
+        Window.AutomaticSize = isOpen and Enum.AutomaticSize.Y or Enum.AutomaticSize.None
+        Window.Size = isOpen and UDim2.fromOffset(180, 34) or UDim2.fromOffset(180, 34)
+        WindowToggle.Text = isOpen and "-" or "v"
+    end)
+
+    makeDraggable(Window, Topbar)
+
+    local Sections = {}
+    Sections.Instance = Window
+    Sections.Body = Body
+
+    function Sections:NewSection(sectionName)
+        sectionName = tostring(sectionName or "Section")
+
+        local SectionHolder = Instance.new("Frame")
+        SectionHolder.Name = removeSpaces(sectionName) .. "Section"
+        SectionHolder.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+        SectionHolder.BorderSizePixel = 0
+        SectionHolder.Size = UDim2.new(1, 0, 0, 30)
+        SectionHolder.AutomaticSize = Enum.AutomaticSize.Y
+        SectionHolder.Parent = Body
+
+        local SectionHeader = Instance.new("Frame")
+        SectionHeader.Name = "SectionInfo"
+        SectionHeader.BackgroundTransparency = 1
+        SectionHeader.Size = UDim2.new(1, 0, 0, 30)
+        SectionHeader.Parent = SectionHolder
+
+        local SectionTitle = Instance.new("TextLabel")
+        SectionTitle.Name = "SectionTitle"
+        SectionTitle.BackgroundTransparency = 1
+        SectionTitle.Position = UDim2.fromOffset(10, 0)
+        SectionTitle.Size = UDim2.new(1, -42, 1, 0)
+        SectionTitle.Font = Enum.Font.SourceSansBold
+        SectionTitle.Text = sectionName
+        SectionTitle.TextColor3 = Color3.fromRGB(240, 240, 240)
+        SectionTitle.TextSize = 16
+        SectionTitle.TextXAlignment = Enum.TextXAlignment.Left
+        SectionTitle.Parent = SectionHeader
+
+        local SectionToggle = Instance.new("TextButton")
+        SectionToggle.Name = "SectionToggle"
+        SectionToggle.BackgroundTransparency = 1
+        SectionToggle.Position = UDim2.new(1, -32, 0, 0)
+        SectionToggle.Size = UDim2.fromOffset(32, 30)
+        SectionToggle.Font = Enum.Font.SourceSansBold
+        SectionToggle.Text = "v"
+        SectionToggle.TextColor3 = Color3.fromRGB(235, 235, 235)
+        SectionToggle.TextSize = 14
+        SectionToggle.AutoButtonColor = false
+        SectionToggle.Parent = SectionHeader
+
+        local ElementsHolder = Instance.new("Frame")
+        ElementsHolder.Name = "Elements"
+        ElementsHolder.BackgroundTransparency = 1
+        ElementsHolder.Position = UDim2.fromOffset(0, 30)
+        ElementsHolder.Size = UDim2.new(1, 0, 0, 0)
+        ElementsHolder.AutomaticSize = Enum.AutomaticSize.Y
+        ElementsHolder.Parent = SectionHolder
+
+        local ElementsLayout = Instance.new("UIListLayout")
+        ElementsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        ElementsLayout.Padding = UDim.new(0, 2)
+        ElementsLayout.Parent = ElementsHolder
+
+        local isSectionOpen = false
+        ElementsHolder.Visible = false
+
+        local function setSectionOpen(value)
+            isSectionOpen = not not value
+            ElementsHolder.Visible = isSectionOpen
+            SectionToggle.Text = isSectionOpen and "^" or "v"
+        end
+
+        SectionToggle.MouseButton1Click:Connect(function()
+            setSectionOpen(not isSectionOpen)
+        end)
+
+        SectionHeader.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                setSectionOpen(not isSectionOpen)
+            end
+        end)
+
+        local LibraryElements = {}
+        LibraryElements.Instance = SectionHolder
+
+        local function newRow(rowName, height)
+            local holder = Instance.new("Frame")
+            holder.Name = removeSpaces(rowName) .. "Holder"
+            holder.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            holder.BorderSizePixel = 0
+            holder.Size = UDim2.new(1, 0, 0, height or 30)
+            holder.Parent = ElementsHolder
+            return holder
+        end
+
+        function LibraryElements:CreateLabel(text)
+            local holder = newRow("Label", 28)
+
+            local label = Instance.new("TextLabel")
+            label.BackgroundTransparency = 1
+            label.Position = UDim2.fromOffset(9, 0)
+            label.Size = UDim2.new(1, -18, 1, 0)
+            label.Font = Enum.Font.SourceSans
+            label.Text = tostring(text or "")
+            label.TextColor3 = Color3.fromRGB(205, 205, 205)
+            label.TextSize = 14
+            label.TextXAlignment = Enum.TextXAlignment.Left
+            label.Parent = holder
+
+            return {
+                Instance = label,
+                Set = function(_, value)
+                    label.Text = tostring(value)
+                end
+            }
+        end
+
+        function LibraryElements:CreateButton(buttonName, action)
+            local holder = newRow(buttonName, 30)
+
+            local button = Instance.new("TextButton")
+            button.Name = "Button"
+            button.BackgroundColor3 = Color3.fromRGB(65, 65, 65)
+            button.BorderSizePixel = 0
+            button.Position = UDim2.fromOffset(9, 3)
+            button.Size = UDim2.new(1, -18, 0, 24)
+            button.AutoButtonColor = false
+            button.Font = Enum.Font.SourceSansBold
+            button.Text = tostring(buttonName)
+            button.TextColor3 = Color3.fromRGB(245, 245, 245)
+            button.TextSize = 14
+            button.Parent = holder
+            corner(button, 4)
+
+            button.MouseEnter:Connect(function()
+                tween(button, 0.15, {BackgroundColor3 = Color3.fromRGB(78, 78, 78)})
+            end)
+
+            button.MouseLeave:Connect(function()
+                tween(button, 0.15, {BackgroundColor3 = Color3.fromRGB(65, 65, 65)})
+            end)
+
+            button.MouseButton1Click:Connect(function()
+                safeCallback(action, button)
+            end)
+
+            return button
+        end
+
+        function LibraryElements:CreateToggle(toggleName, action)
+            local holder = newRow(toggleName, 30)
+
+            local title = Instance.new("TextLabel")
+            title.BackgroundTransparency = 1
+            title.Position = UDim2.fromOffset(9, 0)
+            title.Size = UDim2.new(1, -48, 1, 0)
+            title.Font = Enum.Font.SourceSansBold
+            title.Text = tostring(toggleName)
+            title.TextColor3 = Color3.fromRGB(240, 240, 240)
+            title.TextSize = 14
+            title.TextXAlignment = Enum.TextXAlignment.Left
+            title.Parent = holder
+
+            local background = Instance.new("Frame")
+            background.BackgroundColor3 = Color3.fromRGB(65, 65, 65)
+            background.BorderSizePixel = 0
+            background.Position = UDim2.new(1, -39, 0.5, -8)
+            background.Size = UDim2.fromOffset(30, 16)
+            background.Parent = holder
+            corner(background, 8)
+
+            local circle = Instance.new("Frame")
+            circle.BackgroundColor3 = Color3.fromRGB(225, 225, 225)
+            circle.BorderSizePixel = 0
+            circle.Position = UDim2.fromOffset(2, 2)
+            circle.Size = UDim2.fromOffset(12, 12)
+            circle.Parent = background
+            corner(circle, 6)
+
+            local button = Instance.new("TextButton")
+            button.BackgroundTransparency = 1
+            button.Size = UDim2.fromScale(1, 1)
+            button.Text = ""
+            button.Parent = holder
+
+            local state = false
+
+            local function setState(value, fire)
+                state = not not value
+                tween(background, 0.18, {
+                    BackgroundColor3 = state
+                        and Color3.fromRGB(92, 92, 92)
+                        or Color3.fromRGB(65, 65, 65)
+                })
+                tween(circle, 0.18, {
+                    Position = state and UDim2.fromOffset(16, 2) or UDim2.fromOffset(2, 2)
+                })
+
+                if fire ~= false then
+                    safeCallback(action, state)
+                end
+            end
+
+            button.MouseButton1Click:Connect(function()
+                setState(not state)
+            end)
+
+            return {
+                Instance = holder,
+                Get = function()
+                    return state
+                end,
+                Set = function(_, value)
+                    setState(value)
+                end
+            }
+        end
+
+        function LibraryElements:CreateSlider(sliderName, minimum, maximum, preset, precise, action)
+            if type(precise) == "function" and action == nil then
+                action = precise
+                precise = false
+            end
+
+            minimum = tonumber(minimum) or 0
+            maximum = tonumber(maximum) or 100
+            preset = tonumber(preset)
+
+            if maximum < minimum then
+                minimum, maximum = maximum, minimum
+            end
+
+            if preset == nil then
+                preset = minimum
+            end
+
+            local holder = newRow(sliderName, 46)
+
+            local title = Instance.new("TextLabel")
+            title.BackgroundTransparency = 1
+            title.Position = UDim2.fromOffset(9, 0)
+            title.Size = UDim2.new(1, -60, 0, 23)
+            title.Font = Enum.Font.SourceSansBold
+            title.Text = tostring(sliderName)
+            title.TextColor3 = Color3.fromRGB(240, 240, 240)
+            title.TextSize = 14
+            title.TextXAlignment = Enum.TextXAlignment.Left
+            title.Parent = holder
+
+            local valueLabel = Instance.new("TextLabel")
+            valueLabel.BackgroundTransparency = 1
+            valueLabel.Position = UDim2.new(1, -56, 0, 0)
+            valueLabel.Size = UDim2.fromOffset(47, 23)
+            valueLabel.Font = Enum.Font.SourceSans
+            valueLabel.TextColor3 = Color3.fromRGB(205, 205, 205)
+            valueLabel.TextSize = 13
+            valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+            valueLabel.Parent = holder
+
+            local bar = Instance.new("Frame")
+            bar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+            bar.BorderSizePixel = 0
+            bar.Position = UDim2.fromOffset(9, 29)
+            bar.Size = UDim2.new(1, -18, 0, 7)
+            bar.Parent = holder
+            corner(bar, 4)
+
+            local fill = Instance.new("Frame")
+            fill.BackgroundColor3 = Color3.fromRGB(190, 190, 190)
+            fill.BorderSizePixel = 0
+            fill.Size = UDim2.new(0, 0, 1, 0)
+            fill.Parent = bar
+            corner(fill, 4)
+
+            local hitbox = Instance.new("TextButton")
+            hitbox.BackgroundTransparency = 1
+            hitbox.Position = UDim2.fromOffset(0, -7)
+            hitbox.Size = UDim2.new(1, 0, 0, 21)
+            hitbox.Text = ""
+            hitbox.Parent = bar
+
+            local draggingSlider = false
+            local value = preset
+
+            local function normalize(number)
+                number = math.clamp(number, minimum, maximum)
+                if precise then
+                    return math.floor(number * 100 + 0.5) / 100
+                end
+                return math.floor(number + 0.5)
+            end
+
+            local function setValue(number, fire)
+                value = normalize(number)
+
+                local alpha = 0
+                if maximum ~= minimum then
+                    alpha = (value - minimum) / (maximum - minimum)
+                end
+
+                fill.Size = UDim2.new(alpha, 0, 1, 0)
+                valueLabel.Text = tostring(value)
+
+                if fire ~= false then
+                    safeCallback(action, value)
+                end
+            end
+
+            local function setFromX(x)
+                local alpha = math.clamp(
+                    (x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1),
+                    0,
+                    1
+                )
+                setValue(minimum + ((maximum - minimum) * alpha))
+            end
+
+            hitbox.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1
+                or input.UserInputType == Enum.UserInputType.Touch then
+                    draggingSlider = true
+                    setFromX(input.Position.X)
+                end
+            end)
+
+            UserInputService.InputChanged:Connect(function(input)
+                if draggingSlider and (
+                    input.UserInputType == Enum.UserInputType.MouseMovement
+                    or input.UserInputType == Enum.UserInputType.Touch
+                ) then
+                    setFromX(input.Position.X)
+                end
+            end)
+
+            UserInputService.InputEnded:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1
+                or input.UserInputType == Enum.UserInputType.Touch then
+                    draggingSlider = false
+                end
+            end)
+
+            setValue(preset, false)
+
+            return {
+                Instance = holder,
+                Get = function()
+                    return value
+                end,
+                Set = function(_, newValue)
+                    setValue(tonumber(newValue) or value)
+                end
+            }
+        end
+
+        function LibraryElements:CreateTextbox(textboxName, action)
+            local holder = newRow(textboxName, 34)
+
+            local box = Instance.new("TextBox")
+            box.Name = "TextBox"
+            box.BackgroundColor3 = Color3.fromRGB(62, 62, 62)
+            box.BorderSizePixel = 0
+            box.Position = UDim2.fromOffset(9, 4)
+            box.Size = UDim2.new(1, -18, 0, 26)
+            box.ClearTextOnFocus = false
+            box.Font = Enum.Font.SourceSansBold
+            box.PlaceholderText = tostring(textboxName)
+            box.PlaceholderColor3 = Color3.fromRGB(165, 165, 165)
+            box.Text = ""
+            box.TextColor3 = Color3.fromRGB(240, 240, 240)
+            box.TextSize = 14
+            box.Parent = holder
+            corner(box, 4)
+
+            box.FocusLost:Connect(function(enterPressed)
+                if enterPressed then
+                    safeCallback(action, box.Text)
+                end
+            end)
+
+            return box
+        end
+
+        function LibraryElements:CreateDropdown(dropdownName, options, presetOption, action)
+            options = type(options) == "table" and options or {}
+
+            local holder = newRow(dropdownName, 34)
+            holder.AutomaticSize = Enum.AutomaticSize.Y
+
+            local main = Instance.new("Frame")
+            main.BackgroundColor3 = Color3.fromRGB(62, 62, 62)
+            main.BorderSizePixel = 0
+            main.Position = UDim2.fromOffset(9, 4)
+            main.Size = UDim2.new(1, -18, 0, 26)
+            main.Parent = holder
+            corner(main, 4)
+
+            local selected
+            if type(presetOption) == "number" then
+                selected = options[presetOption]
+            else
+                selected = presetOption
+            end
+            selected = selected or options[1] or tostring(dropdownName)
+
+            local title = Instance.new("TextLabel")
+            title.BackgroundTransparency = 1
+            title.Position = UDim2.fromOffset(8, 0)
+            title.Size = UDim2.new(1, -34, 1, 0)
+            title.Font = Enum.Font.SourceSansBold
+            title.Text = tostring(selected)
+            title.TextColor3 = Color3.fromRGB(240, 240, 240)
+            title.TextSize = 14
+            title.TextXAlignment = Enum.TextXAlignment.Left
+            title.Parent = main
+
+            local toggle = Instance.new("TextButton")
+            toggle.BackgroundTransparency = 1
+            toggle.Position = UDim2.new(1, -28, 0, 0)
+            toggle.Size = UDim2.fromOffset(28, 26)
+            toggle.Font = Enum.Font.SourceSansBold
+            toggle.Text = "v"
+            toggle.TextColor3 = Color3.fromRGB(240, 240, 240)
+            toggle.TextSize = 13
+            toggle.Parent = main
+
+            local list = Instance.new("Frame")
+            list.BackgroundColor3 = Color3.fromRGB(52, 52, 52)
+            list.BorderSizePixel = 0
+            list.Position = UDim2.fromOffset(9, 32)
+            list.Size = UDim2.new(1, -18, 0, 0)
+            list.AutomaticSize = Enum.AutomaticSize.Y
+            list.Visible = false
+            list.ZIndex = 10
+            list.Parent = holder
+            corner(list, 4)
+            stroke(list, 0.5)
+
+            local layout = Instance.new("UIListLayout")
+            layout.SortOrder = Enum.SortOrder.LayoutOrder
+            layout.Parent = list
+
+            local opened = false
+
+            local function setOpen(value)
+                opened = not not value
+                list.Visible = opened
+                toggle.Text = opened and "^" or "v"
+            end
+
+            local function rebuild(newOptions)
+                for _, child in ipairs(list:GetChildren()) do
+                    if child:IsA("TextButton") then
+                        child:Destroy()
+                    end
+                end
+
+                options = type(newOptions) == "table" and newOptions or options
+
+                for _, option in ipairs(options) do
+                    local optionButton = Instance.new("TextButton")
+                    optionButton.BackgroundColor3 = Color3.fromRGB(52, 52, 52)
+                    optionButton.BackgroundTransparency = 1
+                    optionButton.BorderSizePixel = 0
+                    optionButton.Size = UDim2.new(1, 0, 0, 25)
+                    optionButton.AutoButtonColor = false
+                    optionButton.Font = Enum.Font.SourceSans
+                    optionButton.Text = tostring(option)
+                    optionButton.TextColor3 = Color3.fromRGB(235, 235, 235)
+                    optionButton.TextSize = 14
+                    optionButton.ZIndex = 11
+                    optionButton.Parent = list
+
+                    optionButton.MouseEnter:Connect(function()
+                        tween(optionButton, 0.12, {BackgroundTransparency = 0.4})
+                    end)
+
+                    optionButton.MouseLeave:Connect(function()
+                        tween(optionButton, 0.12, {BackgroundTransparency = 1})
+                    end)
+
+                    optionButton.MouseButton1Click:Connect(function()
+                        selected = option
+                        title.Text = tostring(option)
+                        setOpen(false)
+                        safeCallback(action, option)
+                    end)
+                end
+            end
+
+            toggle.MouseButton1Click:Connect(function()
+                setOpen(not opened)
+            end)
+
+            main.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                    setOpen(not opened)
+                end
+            end)
+
+            rebuild(options)
+
+            return {
+                Instance = holder,
+                Get = function()
+                    return selected
+                end,
+                Set = function(_, newValue)
+                    selected = newValue
+                    title.Text = tostring(newValue)
+                    safeCallback(action, newValue)
+                end,
+                Refresh = function(_, newOptions)
+                    rebuild(newOptions)
+                end
+            }
+        end
+
+        function LibraryElements:CreateColorPicker(colorName, presetColor, action)
+            presetColor = typeof(presetColor) == "Color3"
+                and presetColor
+                or Color3.fromRGB(255, 255, 255)
+
+            local holder = newRow(colorName, 34)
+
+            local title = Instance.new("TextLabel")
+            title.BackgroundTransparency = 1
+            title.Position = UDim2.fromOffset(9, 0)
+            title.Size = UDim2.new(1, -52, 1, 0)
+            title.Font = Enum.Font.SourceSansBold
+            title.Text = tostring(colorName)
+            title.TextColor3 = Color3.fromRGB(240, 240, 240)
+            title.TextSize = 14
+            title.TextXAlignment = Enum.TextXAlignment.Left
+            title.Parent = holder
+
+            local preview = Instance.new("TextButton")
+            preview.BackgroundColor3 = presetColor
+            preview.BorderSizePixel = 0
+            preview.Position = UDim2.new(1, -39, 0.5, -10)
+            preview.Size = UDim2.fromOffset(30, 20)
+            preview.Text = ""
+            preview.Parent = holder
+            corner(preview, 4)
+            stroke(preview, 0.45)
+
+            local value = presetColor
+            local hue, saturation, brightness = Color3.toHSV(value)
+
+            -- Lightweight compatibility picker:
+            -- clicking cycles hue while preserving S/V.
+            preview.MouseButton1Click:Connect(function()
+                hue = (hue + 0.08) % 1
+                value = Color3.fromHSV(hue, saturation, brightness)
+                preview.BackgroundColor3 = value
+                safeCallback(action, value)
+            end)
+
+            return {
+                Instance = holder,
+                Get = function()
+                    return value
+                end,
+                Set = function(_, newColor)
+                    if typeof(newColor) == "Color3" then
+                        value = newColor
+                        hue, saturation, brightness = Color3.toHSV(value)
+                        preview.BackgroundColor3 = value
+                        safeCallback(action, value)
+                    end
+                end
+            }
+        end
+
+        function LibraryElements:SetOpen(value)
+            setSectionOpen(value)
+        end
+
+        return LibraryElements
+    end
+
+    return Sections
+end
+
+return Library
