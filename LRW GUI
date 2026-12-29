@@ -1,0 +1,786 @@
+--// SERVICES
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local VirtualUser = game:GetService("VirtualUser")
+--local Event = game:GetService("Players").LocalPlayer.Character:FindFirstChild("AiluxtraTalis"):FindFirstChild("SwordScript"):FindFirstChild("Activate")
+
+local KingsCords = CFrame.new(3725.55713, -412.927002, 6895.33398, -1, 0, 0, 0, 1, 0, 0, 0, -1)
+
+--// PLAYER
+local plr = Players.LocalPlayer
+local c = plr.Character or plr.CharacterAdded:Wait()
+local hrp = c:WaitForChild("HumanoidRootPart")
+
+--// STATE (PERSIST)
+shared.castle = shared.castle or false
+getgenv().boss = false
+getgenv().heal = getgenv().heal or false
+getgenv().autoDrops = getgenv().autoDrops or false
+getgenv().autoChests = getgenv().autoChests or false
+getgenv().MimicFarm = getgenv().MimicFarm or false
+getgenv().Height = getgenv().Height or 0
+getgenv().Distance = getgenv().Distance or 50
+getgenv().Rotation = getgenv().Rotation or 0
+getgenv().TweenSpeed = getgenv().TweenSpeed or 600
+
+--// UI
+local Library = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/wincoh/scripts/refs/heads/main/wizarduiSource"
+))()
+
+local Window = Library:NewWindow("Raid")
+local MainSection = Window:NewSection("Main")
+local InfSection = Window:NewSection("InfinityCastle")
+local Misc = Window:NewSection("Misc")
+local KingRaid = Window:NewSection("KingRaid")
+
+--// FORWARD DECLARES
+local enableNoclip, disableNoclip
+
+MainSection:CreateToggle("Auto Raid", function(v)
+    shared.castle = v
+    if v then
+        enableNoclip()
+    else
+        disableNoclip()
+    end
+end)
+
+--[[InfSection:CreateButton("Moon3", function() hrp.CFrame = game:GetService("Workspace").Moon3Wall.TriggerMoon3Boss.CFrame end)
+InfSection:CreateButton("Moon2", function() hrp.CFrame = game:GetService("Workspace").Moon2CutsceneDoors.Prompt.CFrame end)
+task.wait(.5)
+fireproximityprompt(game:GetService("Workspace").Moon2CutsceneDoors.Prompt.ProximityPrompt)
+InfSection:CreateButton("Moon1", function() hrp.CFrame = game:GetService("Workspace").Moon1AnimationsTP.CFrame end)
+InfSection:CreateButton("Escape", function() hrp.CFrame = game:GetService("Workspace").EscapeLocation.CFrame end)
+]]
+MainSection:CreateToggle("Boss", function(v)
+    getgenv().boss=v
+end)
+
+MainSection:CreateSlider("Height", -100, 100, getgenv().Height, false, function(x)
+    getgenv().Height = x
+end)
+
+MainSection:CreateSlider("Distance", -50, 100, getgenv().Distance, false, function(x)
+    getgenv().Distance = x
+end)
+
+MainSection:CreateSlider("Rotation", -180, 180, getgenv().Rotation, false, function(x)
+    getgenv().Rotation = x
+end)
+
+MainSection:CreateSlider("Tween Speed", 50, 1000, getgenv().TweenSpeed, false, function(x)
+    getgenv().TweenSpeed = x
+end)
+
+MainSection:CreateToggle("Auto Heal", function(v)
+    getgenv().heal = v
+end)
+
+MainSection:CreateToggle("Auto Drops", function(v)
+    getgenv().autoDrops = v
+end)
+
+MainSection:CreateToggle("Auto Chests", function(v)
+    getgenv().autoChests = v
+end)
+
+MainSection:CreateToggle("Mimic Farm", function(v)
+    getgenv().MimicFarm = v
+end)
+
+--// REMOTES
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local AddWeapon = Remotes:WaitForChild("AddWeapon")
+local RemoveWeapon = Remotes:WaitForChild("RemoveWeapon")
+local BackWeapon = Remotes:WaitForChild("BackWeapon")
+
+--// CHARACTER VARS
+local char, hum
+local currentTween
+
+--// NOCLIP
+local noclipBV, noclipConn
+
+local function refreshChar()
+    char = plr.Character or plr.CharacterAdded:Wait()
+    hum = char:WaitForChild("Humanoid")
+    hrp = char:WaitForChild("HumanoidRootPart")
+end
+
+-- Only toggle collidable *parts* like your original snippet
+local function setCollide(state)
+    if not char then return end
+    for _, v in ipairs(char:GetChildren()) do
+        if v:IsA("Part") and v.CanCollide ~= state then
+            v.CanCollide = state
+        end
+    end
+end
+
+local function isIFrameEnabled()
+    local iframe = plr:FindFirstChild("iFrame") or (char and char:FindFirstChild("iFrame"))
+    return iframe and iframe:IsA("BoolValue") and iframe.Value
+end
+
+enableNoclip = function()
+    if not plr.Character then
+        refreshChar()
+    end
+    if not hrp or noclipBV then return end
+
+    noclipBV = Instance.new("BodyVelocity")
+    noclipBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+    noclipBV.Velocity = Vector3.new(0, 0, 0)
+    noclipBV.Parent = hrp
+
+    setCollide(false)
+
+    noclipConn = RunService.Stepped:Connect(function()
+        if not shared.castle then return end
+        if not hrp or not noclipBV then return end
+
+        noclipBV.Velocity = Vector3.new(0, 0, 0)
+        setCollide(false)
+    end)
+end
+
+disableNoclip = function()
+    if noclipConn then
+        noclipConn:Disconnect()
+        noclipConn = nil
+    end
+
+    if noclipBV then
+        noclipBV:Destroy()
+        noclipBV = nil
+    end
+
+    setCollide(true)
+end
+
+--// TOOL EQUIP SEQUENCE
+local function runToolEquip()
+    task.spawn(function()
+        task.wait(0.6)
+
+        local function equip(name)
+            local tool = plr.Backpack:FindFirstChild(name)
+            if tool and hum then
+                hum:EquipTool(tool)
+                task.wait(0.4)
+                hum:UnequipTools()
+            end
+        end
+
+        equip(plr.Data.Tool1.Value)
+        equip(plr.Data.Tool2.Value)
+        equip(plr.Data.Tool3.Value)
+        equip(plr.Data.Tool5.Value)
+        equip(plr.Data.Tool6.Value)
+    end)
+end
+
+--// SAFE TWEEN
+local function toTarget(cf)
+    if not hrp then return end
+    if currentTween then currentTween:Cancel() end
+
+    local dist = (cf.Position - hrp.Position).Magnitude
+    local speed = math.max(getgenv().TweenSpeed or 400, 1)
+
+    currentTween = TweenService:Create(
+        hrp,
+        TweenInfo.new(dist / speed, Enum.EasingStyle.Linear),
+        {CFrame = cf}
+    )
+
+    currentTween:Play()
+end
+
+local function toTarget2(cf)
+    if not hrp or not hrp.Parent then return end
+
+    -- Don't restart if already going to almost the same place
+    if currentTween and currentTween.PlaybackState == Enum.PlaybackState.Playing then
+        local currentGoal = currentTween:GetAttribute("Goal")
+        if currentGoal and (currentGoal - cf.Position).Magnitude < 8 then
+            return
+        end
+    end
+
+    if currentTween then
+        currentTween:Cancel()
+        currentTween = nil
+    end
+
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    hrp.AssemblyAngularVelocity = Vector3.zero
+
+    local speed = math.max(getgenv().TweenSpeed or 400, 1)
+    local height = 300 -- fly height over walls
+
+    local startPos = hrp.Position
+    local endPos = cf.Position
+
+    -- High point is based on the TARGET (stops infinite climbing)
+    local highPos = Vector3.new(endPos.X, math.max(startPos.Y, endPos.Y) + height, endPos.Z)
+
+    local function tweenTo(pos, callback)
+        local dist = (pos - hrp.Position).Magnitude
+        if dist < 1.5 then
+            if callback then callback() end
+            return
+        end
+
+        local duration = dist / speed
+        local targetCF = CFrame.new(pos) * (hrp.CFrame - hrp.CFrame.Position)
+
+        currentTween = TweenService:Create(
+            hrp,
+            TweenInfo.new(duration, Enum.EasingStyle.Linear),
+            {CFrame = targetCF}
+        )
+
+        currentTween:SetAttribute("Goal", endPos)
+
+        currentTween.Completed:Connect(function(state)
+            if state == Enum.PlaybackState.Completed then
+                if callback then
+                    callback()
+                else
+                    currentTween = nil
+                end
+            end
+        end)
+
+        currentTween:Play()
+    end
+
+    local horizontalDist = (Vector3.new(startPos.X, 0, startPos.Z) - Vector3.new(endPos.X, 0, endPos.Z)).Magnitude
+
+    if horizontalDist > 25 then
+        -- Far → go high above target first, then down
+        tweenTo(highPos, function()
+            tweenTo(endPos)
+        end)
+    else
+        -- Close → just go straight
+        tweenTo(endPos)
+    end
+end
+
+if workspace:FindFirstChild("Projectiles") and workspace.Projectiles:FindFirstChild("SpawnBoss") then
+    firetouchinterest(hrp, workspace.Projectiles.SpawnBoss, 0)
+    firetouchinterest(hrp, workspace.Projectiles.SpawnBoss, 1)
+end
+
+-- Assumes TweenService, hrp and currentTween already exist in your script
+--[[local RunService = game:GetService("RunService")
+
+local SAFE_HEIGHT = 60 -- studs above the target to travel at
+local currentGoal, holder, noclipConn
+local changed = {}
+local moveId = 0
+
+local function cleanup()
+    if noclipConn then noclipConn:Disconnect() noclipConn = nil end
+    if holder then holder:Destroy() holder = nil end
+    for part in pairs(changed) do
+        if part.Parent then part.CanCollide = true end
+    end
+    table.clear(changed)
+    currentGoal = nil
+end
+
+local function toTarget(cf)
+    if not hrp or not hrp.Parent then return end
+    -- already heading there, so don't restart
+    if currentGoal and (currentGoal.Position - cf.Position).Magnitude < 2 then return end
+
+    moveId += 1
+    local id = moveId
+    if currentTween then currentTween:Cancel() end
+    cleanup()
+    currentGoal = cf
+
+    local root = hrp
+    local character = root.Parent
+
+    -- cancels gravity so fall speed can't build up
+    holder = Instance.new("BodyVelocity")
+    holder.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+    holder.Velocity = Vector3.zero
+    holder.Parent = root
+
+    noclipConn = RunService.Stepped:Connect(function()
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                changed[part] = true
+                part.CanCollide = false
+            end
+        end
+    end)
+
+    local function leg(goal)
+        if id ~= moveId or not root.Parent then return false end
+        local speed = math.max(getgenv().TweenSpeed or 400, 1)
+        local time = (goal.Position - root.Position).Magnitude / speed
+        currentTween = TweenService:Create(root, TweenInfo.new(time, Enum.EasingStyle.Linear), {CFrame = goal})
+        currentTween:Play()
+        return currentTween.Completed:Wait() == Enum.PlaybackState.Completed and id == moveId
+    end
+
+    task.spawn(function()
+        local start, finish = root.Position, cf.Position
+        local flat = Vector3.new(finish.X - start.X, 0, finish.Z - start.Z).Magnitude
+        local ok = true
+
+        if flat > 20 then -- short hops go direct
+            local y = math.max(start.Y, finish.Y + SAFE_HEIGHT)
+            ok = leg(CFrame.new(start.X, y, start.Z))           -- up
+                and leg(CFrame.new(finish.X, y, finish.Z))      -- across
+        end
+        if ok then leg(cf) end                                  -- down
+
+        if id == moveId then
+            if root.Parent then root.AssemblyLinearVelocity = Vector3.zero end
+            cleanup()
+        end
+    end)
+end]]
+
+
+
+Misc:CreateButton("Tp to Kings Ruin", function()
+    game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("LightDash2"):FireServer(game.Players.LocalPlayer.Character,2)
+    toTarget(hrp.CFrame*CFrame.new(0,50,0))
+    task.wait(.35)
+    toTarget(KingsCords)
+end)
+
+KingRaid:CreateButton("BarrowsEnter", function()
+    toTarget2(plr.Character.Head.CFrame * CFrame.new(0, 300, 0))
+    task.wait(0.75)
+    toTarget2(CFrame.new(-23.3998032, 1145.92493, -4163.35986, 0.996191859, -0, -0.0871884301, 0, 1, -0, 0.0871884301, 0, 0.996191859))
+end)
+
+KingRaid:CreateButton("TP1", function()
+    toTarget2(plr.Character.Head.CFrame * CFrame.new(0, 300, 0))
+    task.wait(0.75)
+    toTarget2(workspace.GeneratedMap.Floor1:GetChildren()[23].RoomConnect.CFrame*CFrame.new(0,0,7))
+end)
+
+KingRaid:CreateButton("TP2", function()
+    toTarget2(plr.Character.Head.CFrame * CFrame.new(0, 300, 0))
+    task.wait(0.75)
+    toTarget2(workspace.GeneratedMap.Floor1.EventRoom.RoomConnect.CFrame)
+end)
+
+KingRaid:CreateButton("Exit1", function()
+    toTarget2(plr.Character.Head.CFrame * CFrame.new(0, 300, 0))
+    task.wait(0.75)
+    toTarget2(workspace.GeneratedMap.Floor1.ExitRoom.WorldPivot)
+end)
+
+KingRaid:CreateButton("TP3", function()
+    toTarget2(plr.Character.Head.CFrame * CFrame.new(0, 300, 0))
+    task.wait(0.75)
+    toTarget2(workspace.GeneratedMap.Floor2:GetChildren()[45].RoomConnect.CFrame)
+end)
+
+KingRaid:CreateButton("TP4", function()
+    toTarget2(plr.Character.Head.CFrame * CFrame.new(0, 300, 0))
+    task.wait(0.75)
+    toTarget2(workspace.GeneratedMap.Floor2.EventRoom.RoomConnect.CFrame)
+end)
+
+KingRaid:CreateButton("TP5", function()
+    toTarget2(plr.Character.Head.CFrame * CFrame.new(0, 300, 0))
+    task.wait(0.75)
+    toTarget2(workspace.GeneratedMap.Floor2:GetChildren()[44].RoomConnect.CFrame)
+end)
+
+KingRaid:CreateButton("Exit2", function()
+    toTarget2(plr.Character.Head.CFrame * CFrame.new(0, 300, 0))
+    task.wait(0.75)
+    toTarget2(workspace.GeneratedMap.Floor2.ExitRoom.WorldPivot)
+end)
+
+KingRaid:CreateButton("TP6", function()
+    toTarget2(plr.Character.Head.CFrame * CFrame.new(0, 300, 0))
+    task.wait(0.75)
+    toTarget2(workspace.GeneratedMap.Floor3.KingsRuinsArena.RoomConnectOut.CFrame)
+end)
+
+--// AUTO EQUIP + FIRE DISMANTLE
+local function fireDismantle(pos)
+    if not hum then return end
+
+    local tool = char:FindFirstChild("DismantleV1") or plr.Backpack:FindFirstChild("DismantleV1")
+    if not tool then return end
+
+    if tool.Parent ~= char then
+        hum:EquipTool(tool)
+        task.wait(0.05)
+    end
+
+    if tool:FindFirstChild("SwordScript") and tool.SwordScript:FindFirstChild("Activate") then
+        tool.SwordScript.Activate:FireServer(pos)
+    end
+end
+
+local function fireStaff(pos)
+    if not hum then return end
+
+    local tool = char:FindFirstChild("ApprenticesStaff") or plr.Backpack:FindFirstChild("ApprenticesStaff")
+    if not tool then return end
+
+    if tool.Parent ~= char then
+        hum:EquipTool(tool)
+        task.wait(0.05)
+    end
+
+    if tool:FindFirstChild("SwordScript") and tool.SwordScript:FindFirstChild("Activate") and tool.SwordScript:FindFirstChild("M2") and tool.SwordScript:FindFirstChild("M2Check")  then
+        tool.SwordScript.M2:FireServer(pos)
+		tool.SwordScript.M2Check:FireServer(pos)
+    end
+end
+
+--// MIMIC FARM
+local function getClosestMimicChest()
+    if not hrp then return nil end
+
+    local mobs = workspace:FindFirstChild("Mobs")
+    if not mobs then return nil end
+
+    local closestMimic = nil
+    local closestData = nil
+    local closestDist = math.huge
+
+    for _, mob in ipairs(mobs:GetChildren()) do
+        if string.find(mob.Name, "Mimic") then
+            local mobHRP = mob:FindFirstChild("HumanoidRootPart")
+            local idleCollision = mob:FindFirstChild("IdleCollision", true)
+            local bitePlayer = mob:FindFirstChild("BitePlayer", true)
+
+            if mobHRP and idleCollision and bitePlayer and bitePlayer:IsA("BasePart") then
+                local prompt = idleCollision:FindFirstChildWhichIsA("ProximityPrompt", true)
+                local d = (bitePlayer.Position - hrp.Position).Magnitude
+
+                if d < closestDist then
+                    closestDist = d
+                    closestMimic = mob
+                    closestData = {
+                        MobHRP = mobHRP,
+                        IdleCollision = idleCollision,
+                        BitePlayer = bitePlayer,
+                        Prompt = prompt,
+                        Distance = d
+                    }
+                end
+            end
+        end
+    end
+
+    return closestMimic, closestData
+end
+
+local function farmMimicChest()
+    if not hrp then return end
+
+    --if isIFrameEnabled() then return end
+
+    local mimic, data = getClosestMimicChest()
+    if not mimic or not data then return end
+
+    local mobHRP = data.MobHRP
+    local bitePlayer = data.BitePlayer
+    local prompt = data.Prompt
+
+    if not mobHRP or not bitePlayer then return end
+
+    if prompt and prompt.Enabled then
+        local requiredDistance = math.max(prompt.MaxActivationDistance or 10, 1)
+        local currentDistance = (hrp.Position - bitePlayer.Position).Magnitude
+
+        -- Move to the BitePlayer part using the ProximityPrompt's required distance instead of the normal Distance slider
+        if currentDistance > requiredDistance then
+            toTarget(bitePlayer.CFrame * CFrame.new(0, 0, math.clamp(requiredDistance - 1, 1, requiredDistance)))
+            return
+        end
+
+        fireproximityprompt(prompt)
+    else
+        -- If the prompt is disabled/missing, attack the closest mimic with Dismantle
+        --Event:FireServer(mobHRP.Position)
+        fireDismantle(mobHRP.Position)
+    end
+end
+
+--// CHARACTER SETUP
+local function setupCharacter(character)
+    char = character
+    hum = char:WaitForChild("Humanoid")
+    hrp = char:WaitForChild("HumanoidRootPart")
+
+    runToolEquip()
+
+    task.delay(1, function()
+        pcall(function()
+            --plr.PlayerGui.Parkour.Script.RoyalMind:FireServer()
+        end)
+    end)
+
+    task.wait(0.2)
+    if shared.castle then
+        enableNoclip()
+    end
+end
+
+if plr.Character then setupCharacter(plr.Character) end
+plr.CharacterAdded:Connect(setupCharacter)
+
+--// TIMERS
+local raidTimer, healTimer, mimicTimer = 0, 0, 0
+
+--// DROPS
+local mats = {
+    "Garlic", "Onion", "Potato", "Gold", "Gold2", "Gold3", "Gold4", "Gold5", "Ginger", "Shadow"
+}
+
+local function collectDrops()
+    if not hrp then return end
+
+    for _, v in ipairs(workspace.Drops:GetChildren()) do
+        if v.Name == "Drop" then
+            local touched = v:FindFirstChild("Touched")
+            if touched then
+                firetouchinterest(hrp, touched, 0)
+                firetouchinterest(hrp, touched, 1)
+            end
+        elseif v.Name == "CursedFinger" and v:FindFirstChild("Touched") then
+            firetouchinterest(hrp, v.Touched, 0)
+            firetouchinterest(hrp, v.Touched, 1)
+        else
+            if v:FindFirstChild("WorldPivot") then
+                hrp.CFrame = v.WorldPivot
+            elseif v:IsA("Model") then
+                hrp.CFrame = v:GetPivot()
+            end
+        end
+    end
+end
+
+--// CHESTS
+local function getClosestChest()
+    local dist, chest = math.huge, nil
+
+    for _, v in ipairs(workspace.Chests:GetChildren()) do
+        if v:FindFirstChild("Shine") and v:FindFirstChild("Claimed") and not v.Claimed.Value then
+            local part = v:FindFirstChild("Shine")
+            if part and hrp then
+                local d = (part.Position - hrp.Position).Magnitude
+                if d < dist then
+                    dist = d
+                    chest = v
+                end
+            end
+        end
+    end
+
+    return chest
+end
+
+--// TOUCH v LOCATION MARKER
+local function touchClosestMarker()
+    if not hrp then return end
+
+    local projectiles = workspace:FindFirstChild("Projectiles")
+    if not projectiles then return end
+
+    local markers = projectiles:FindFirstChild("LocationMarkers")
+    if not markers then return end
+
+    local closestMarker, dist = nil, math.huge
+
+    for _, marker in ipairs(markers:GetChildren()) do
+        if marker:IsA("BasePart") and marker:FindFirstChildOfClass("TouchInterest") then
+            local d = (marker.Position - hrp.Position).Magnitude
+            if d < dist then
+                dist = d
+                closestMarker = marker
+            end
+        end
+    end
+
+    if closestMarker then
+        firetouchinterest(hrp, closestMarker, 0)
+        firetouchinterest(hrp, closestMarker, 1)
+    end
+end
+
+local function grabChest()
+    local chest = getClosestChest()
+    touchClosestMarker()
+
+    if chest and hrp then
+        local part = chest:FindFirstChild("Center")
+        local center = chest:FindFirstChild("Shine")
+
+        if center then
+            toTarget2(chest.Shine.CFrame*CFrame.new(0,0,2))
+            
+            --hrp.CFrame = chest.Shine.CFrame
+        end
+
+        task.wait(0.3)
+
+        if part and part:FindFirstChild("ProximityPrompt") then
+            fireproximityprompt(part.ProximityPrompt)
+        end
+    --else print("no chest")
+    end
+end
+
+local Mob;
+
+--[[if plr.Backpack:FindFirstChild("AbyssFlame") then
+                        plr.Backpack.AbyssFlame.ServerScript.Charge:FireServer(Vector3.new())
+						--plr.Backpack.AbyssFlame.ServerScript.UpdateMouse:FireServer(v.HumanoidRootPart.Position)
+                    end]]
+
+--// MAIN LOOP
+RunService.Heartbeat:Connect(function(dt)
+    raidTimer += dt
+    healTimer += dt
+    mimicTimer += dt
+
+    if not char or not hrp then return end
+    
+
+    -- AUTO RAID
+    if shared.castle and raidTimer >= 0.15 then
+        raidTimer = 0
+
+        touchClosestMarker()
+        for _, v in ipairs(workspace.Mobs:GetChildren()) do
+            if v.Name == plr.Name then continue end
+            if v.Name == "DungeonMimicChest" then continue end
+            if string.find(v.Name, "Moon1Entrance") then continue end
+            --if v.Name == "Mimic Chest" then continue end
+            --if v.Name == "Slime" then continue end
+            --if v.Name == "Revenant" then continue end
+            if v.Name == "Barrows Assassin" then continue end
+            --if v.Name == "Wrath" then continue end
+           	--if string.find(v.Name, "Vol") then continue end
+
+            --hrp.CFrame = workspace.Mobs.Regulus.WorldPivot
+            if v:FindFirstChild("HumanoidRootPart") and v:FindFirstChild("Health") and v.Health.Value > 0 then
+                if workspace:FindFirstChild("GateFailSafe") and workspace.GateFailSafe:FindFirstChild("TouchInterest") then
+                    firetouchinterest(hrp, workspace.GateFailSafe, 0)
+                    firetouchinterest(hrp, workspace.GateFailSafe, 1)
+                end
+                if not v:FindFirstChild("Highlight") then
+                    Instance.new("Highlight",v)
+                end
+                if plr.Backpack:FindFirstChild("SS") then
+                    plr.Backpack.SS.ServerScript.EnableSS:FireServer()
+                end
+
+                --Event:FireServer(v.HumanoidRootPart.Position)
+                game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("LightDash2"):FireServer(game.Players.LocalPlayer.Character,2)
+                toTarget(v.HumanoidRootPart.CFrame * CFrame.new(0, getgenv().Height, getgenv().Distance) * CFrame.Angles(0, math.rad(getgenv().Rotation), 0))
+                --
+                --fireDismantle(v.HumanoidRootPart.Position)
+				game:GetService("Players").LocalPlayer.PlayerGui.Parkour.Script.ApprenticesStaff:FireServer(v.HumanoidRootPart.Position)
+
+                if (hrp.Position - v.HumanoidRootPart.Position).Magnitude < 75 then
+                    --fireDismantle(v.HumanoidRootPart.Position)
+					--fireStaff(v.HumanoidRootPart.Position)
+                    --[[if plr.Backpack:FindFirstChild("ApprenticesStaff") then
+						plr.Backpack.ApprenticesStaff.SwordScript.Activate(v.HumanoidRootPart.Position)
+					end]]
+					--fireStaff(v.HumanoidRootPart.Position)
+					if plr.Backpack:FindFirstChild("AbyssFlame") then
+                        plr.Backpack.AbyssFlame.ServerScript.Charge:FireServer(v.HumanoidRootPart.Position)
+						plr.Backpack.AbyssFlame.ServerScript.UpdateMouse:FireServer(v.HumanoidRootPart.Position)
+                    end
+
+                    if plr.Backpack:FindFirstChild("WorldSlash") and plr.Backpack.WorldSlash.CD.Value == false then
+                        game.Players.LocalPlayer.Backpack.WorldSlash.ServerScript.Charge:FireServer()
+                        task.wait(6)
+                        game.Players.LocalPlayer.Backpack.WorldSlash.ServerScript.Activate:FireServer(v:FindFirstChild("HumanoidRootPart").Position)
+                    end
+
+                    if plr.Backpack:FindFirstChild("HeightofMagic") then
+                        plr.Backpack.HeightofMagic.ServerScript.Charge:FireServer()
+                    end
+
+                    if plr.Backpack:FindFirstChild("WaffleDismantle") then
+                        plr.Backpack.WaffleDismantle.ServerScript.Charge:FireServer(v.HumanoidRootPart.Position)
+                    end
+
+                    if plr.Backpack:FindFirstChild("WaffleDismantle") then
+                        plr.Backpack.WaffleDismantle.ServerScript.Charge:FireServer(v.HumanoidRootPart.Position)
+                    end
+
+                    if plr.Backpack:FindFirstChild("Spiderweb") then
+                        plr.Backpack.Spiderweb.ServerScript.Charge:FireServer(v.HumanoidRootPart.Position)
+                    end
+
+                    if plr.Backpack:FindFirstChild("SixEyes") then
+                        plr.Backpack.SixEyes.ServerScript.EnableA:FireServer()
+                    end
+
+                    if plr.Backpack:FindFirstChild("ManaBarrier") then
+                        plr.Backpack.ManaBarrier.ServerScript.Charge:FireServer()
+                    end
+
+                    if plr.Backpack:FindFirstChild("Cleave") then
+                        plr.Backpack.Cleave.ServerScript.Charge:FireServer(v.HumanoidRootPart.Position)
+                    end
+
+                    if v:FindFirstChild("Boss") then
+                        --[[
+                        if plr.Backpack:FindFirstChild("FireArrow") then
+                            plr.Backpack.FireArrow.ServerScript.Charge:FireServer(v.HumanoidRootPart.Position)
+                        end
+                        ]]
+
+                        if plr.Backpack:FindFirstChild("MalevolentShrine") then
+                            plr.Backpack.MalevolentShrine.ServerScript.Charge:FireServer()
+                        end
+                    end
+                end
+
+                break
+            end
+        end
+    end
+
+    -- AUTO HEAL
+    if getgenv().heal and healTimer >= 0.001 then
+        healTimer = 0
+
+        if char:FindFirstChild("Health") and char:FindFirstChild("MaxHealth") then
+            if char.Health.Value < char.MaxHealth.Value or plr.Data.Mana.Value < plr.Data.MaxMana.Value then
+                --BackWeapon:FireServer("RightWeapon","ApprenticesStaff","BackRight","ApprenticesStaff")
+                RemoveWeapon:FireServer("RightWeapon")
+                --AddWeapon:FireServer("RightWeapon", "CounterBlade", "Shield")
+				AddWeapon:FireServer("RightWeapon", "ApprenticesStaff", "ApprenticesStaff")
+            end
+        end
+    end
+
+    -- MIMIC FARM
+    if getgenv().MimicFarm and mimicTimer >= 0.15 then
+        mimicTimer = 0
+        farmMimicChest()
+    end
+
+    if getgenv().autoDrops then collectDrops() end
+    if getgenv().autoChests then grabChest() end
+end)
