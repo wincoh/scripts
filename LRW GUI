@@ -14,9 +14,9 @@ local c = plr.Character or plr.CharacterAdded:Wait()
 local hrp = c:WaitForChild("HumanoidRootPart")
 
 --// STATE (PERSIST)
-shared.castle = shared.castle or false
+shared.castle = shared.castle or true
 getgenv().boss = false
-getgenv().heal = getgenv().heal or false
+getgenv().heal = getgenv().heal or true
 getgenv().autoDrops = getgenv().autoDrops or false
 getgenv().autoChests = getgenv().autoChests or false
 getgenv().MimicFarm = getgenv().MimicFarm or false
