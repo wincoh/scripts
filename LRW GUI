@@ -709,6 +709,14 @@ RunService.Heartbeat:Connect(function(dt)
 						plr.Backpack.AbyssFlame.ServerScript.UpdateMouse:FireServer(v.HumanoidRootPart.Position)
                     end
 
+					if plr.Backpack:FindFirstChild("DisasterFlames") then
+                        plr.Backpack.DisasterFlames.ServerScript.Charge:FireServer(v.HumanoidRootPart.Position)
+						plr.Backpack.DisasterFlames.ServerScript.UpdateMouse:FireServer(v.HumanoidRootPart.Position)
+                    end
+                    if plr.Backpack:FindFirstChild("BlueFlames") then
+                        plr.Backpack.BlueFlames.ServerScript.Charge:FireServer(v.HumanoidRootPart.Position)
+                    end
+
                     if plr.Backpack:FindFirstChild("WorldSlash") and plr.Backpack.WorldSlash.CD.Value == false then
                         game.Players.LocalPlayer.Backpack.WorldSlash.ServerScript.Charge:FireServer()
                         task.wait(6)
