@@ -647,7 +647,7 @@ end
 
 local Mob;
 
---[[if plr.Backpack:FindFirstChild("AbyssFlame") then
+--[[if plr.Backpack:FindFirstChild("Abyss") then
                         plr.Backpack.AbyssFlame.ServerScript.Charge:FireServer(Vector3.new())
 						--plr.Backpack.AbyssFlame.ServerScript.UpdateMouse:FireServer(v.HumanoidRootPart.Position)
                     end]]
@@ -711,7 +711,7 @@ RunService.Heartbeat:Connect(function(dt)
 
 					if plr.Backpack:FindFirstChild("DisasterFlames") then
                         plr.Backpack.DisasterFlames.ServerScript.Charge:FireServer(v.HumanoidRootPart.Position)
-						plr.Backpack.DisasterFlames.ServerScript.UpdateMouse:FireServer(v.HumanoidRootPart.Position)
+						--plr.Backpack.DisasterFlames.ServerScript.UpdateMouse:FireServer(v.HumanoidRootPart.Position)
                     end
                     if plr.Backpack:FindFirstChild("BlueFlames") then
                         plr.Backpack.BlueFlames.ServerScript.Charge:FireServer(v.HumanoidRootPart.Position)
