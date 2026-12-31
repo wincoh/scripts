@@ -778,7 +778,7 @@ RunService.Heartbeat:Connect(function(dt)
                 --BackWeapon:FireServer("RightWeapon","ApprenticesStaff","BackRight","ApprenticesStaff")
                 RemoveWeapon:FireServer("RightWeapon")
                 --AddWeapon:FireServer("RightWeapon", "CounterBlade", "Shield")
-				AddWeapon:FireServer("RightWeapon", "ApprenticesStaff", "ApprenticesStaff")
+				AddWeapon:FireServer("RightWeapon", "SakuraBlossom", "SakuraBlossom")
             end
         end
     end
