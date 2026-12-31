@@ -1,0 +1,556 @@
+--// Services
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+--// Player
+local plr = Players.LocalPlayer
+local char = plr.Character or plr.CharacterAdded:Wait()
+local hrp = char:WaitForChild("HumanoidRootPart")
+local hum = char:WaitForChild("Humanoid")
+
+plr.CharacterAdded:Connect(function(c)
+    char = c
+    hrp = char:WaitForChild("HumanoidRootPart")
+    hum = char:WaitForChild("Humanoid")
+end)
+
+--// Remotes
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local RemoveWeapon = Remotes:WaitForChild("RemoveWeapon")
+local BackWeapon = Remotes:WaitForChild("BackWeapon")
+
+--// State
+getgenv().AutoOre = true
+getgenv().SelectedOre = nil
+
+-------------------------------------------------
+-- UI
+-------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "OreFarmUI"
+gui.ResetOnSpawn = false
+gui.Parent = plr.PlayerGui
+
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.fromOffset(260, 200)
+frame.Position = UDim2.fromScale(0.02, 0.35)
+frame.BackgroundColor3 = Color3.fromRGB(25,25,25)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+
+local title = Instance.new("TextLabel", frame)
+title.Size = UDim2.new(1,0,0,30)
+title.BackgroundColor3 = Color3.fromRGB(35,35,35)
+title.TextColor3 = Color3.new(1,1,1)
+title.Text = "Ore Farm"
+
+local toggle = Instance.new("TextButton", frame)
+toggle.Size = UDim2.fromOffset(230,30)
+toggle.Position = UDim2.fromOffset(15,40)
+toggle.Text = "Auto Farm: OFF"
+toggle.BackgroundColor3 = Color3.fromRGB(45,45,45)
+toggle.TextColor3 = Color3.new(1,1,1)
+
+local dropdown = Instance.new("TextButton", frame)
+dropdown.Size = UDim2.fromOffset(230,30)
+dropdown.Position = UDim2.fromOffset(15,75)
+dropdown.Text = "Select Ore"
+dropdown.BackgroundColor3 = Color3.fromRGB(45,45,45)
+dropdown.TextColor3 = Color3.new(1,1,1)
+
+local listFrame = Instance.new("ScrollingFrame", frame)
+listFrame.Position = UDim2.fromOffset(15,110)
+listFrame.Size = UDim2.fromOffset(230,80)
+listFrame.ScrollBarThickness = 6
+listFrame.BackgroundColor3 = Color3.fromRGB(35,35,35)
+listFrame.BorderSizePixel = 0
+listFrame.Visible = false
+
+local layout = Instance.new("UIListLayout", listFrame)
+layout.Padding = UDim.new(0,4)
+
+local function RefreshDropdown()
+    for _, v in pairs(listFrame:GetChildren()) do
+        if v:IsA("TextButton") then
+            v:Destroy()
+        end
+    end
+
+    local added = {}
+
+    for _, ore in pairs(workspace.Ores:GetChildren()) do
+        if not added[ore.Name] then
+            added[ore.Name] = true
+
+            local button = Instance.new("TextButton", listFrame)
+            button.Size = UDim2.fromOffset(220,26)
+            button.Text = ore.Name
+            button.BackgroundColor3 = Color3.fromRGB(55,55,55)
+            button.TextColor3 = Color3.new(1,1,1)
+            button.BorderSizePixel = 0
+
+            button.MouseButton1Click:Connect(function()
+                getgenv().SelectedOre = ore.Name
+                dropdown.Text = "Ore: " .. ore.Name
+                listFrame.Visible = false
+            end)
+        end
+    end
+
+    task.wait()
+    listFrame.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y + 6)
+end
+
+dropdown.MouseButton1Click:Connect(function()
+    listFrame.Visible = not listFrame.Visible
+    if listFrame.Visible then
+        RefreshDropdown()
+    end
+end)
+
+-------------------------------------------------
+-- Touch Closest Marker
+-------------------------------------------------
+local function touchClosestMarker()
+    if not hrp then return end
+
+    local projectiles = workspace:FindFirstChild("Projectiles")
+    if not projectiles then return end
+
+    local markers = projectiles:FindFirstChild("LocationMarkers")
+    if not markers then return end
+
+    local closest, closestDist = nil, math.huge
+
+    for _, marker in ipairs(markers:GetChildren()) do
+        if marker:IsA("BasePart") and marker:FindFirstChildOfClass("TouchInterest") then
+            local dist = (marker.Position - hrp.Position).Magnitude
+            if dist < closestDist then
+                closestDist = dist
+                closest = marker
+            end
+        end
+    end
+
+    if closest then
+        firetouchinterest(hrp, closest, 0)
+        firetouchinterest(hrp, closest, 1)
+    end
+end
+
+-------------------------------------------------
+-- Better Equip Pickaxe
+-------------------------------------------------
+local lastEquipAttempt = 0
+local equipCooldown = 1.25
+local equippingPickaxe = false
+
+local function EquipPickaxe()
+    if equippingPickaxe then
+        return false
+    end
+
+    if not char or not char.Parent then
+        char = plr.Character or plr.CharacterAdded:Wait()
+    end
+
+    hum = char:FindFirstChildOfClass("Humanoid")
+    hrp = char:FindFirstChild("HumanoidRootPart")
+
+    if not hum or not hrp then
+        return false
+    end
+
+    local equippedPickaxe = char:FindFirstChild("FrenzyPickaxe")
+    if equippedPickaxe then
+        return true
+    end
+
+    local backpackPickaxe = plr.Backpack:FindFirstChild("FrenzyPickaxe")
+    if backpackPickaxe then
+        hum:EquipTool(backpackPickaxe)
+        task.wait(0.1)
+        return char:FindFirstChild("FrenzyPickaxe") ~= nil
+    end
+
+    if tick() - lastEquipAttempt < equipCooldown then
+        return false
+    end
+
+    lastEquipAttempt = tick()
+    equippingPickaxe = true
+
+    local success = pcall(function()
+        RemoveWeapon:FireServer("RightWeapon")
+
+        task.wait(0.25)
+
+        BackWeapon:FireServer(
+            "RightWeapon",
+            "FrenzyPickaxe",
+            "BackRight",
+            "FrenzyPickaxe"
+        )
+
+        local tool = plr.Backpack:WaitForChild("FrenzyPickaxe", 2)
+
+        if tool and hum and char then
+            hum:EquipTool(tool)
+        end
+    end)
+
+    equippingPickaxe = false
+
+    if not success then
+        return false
+    end
+
+    task.wait(0.1)
+
+    return char:FindFirstChild("FrenzyPickaxe") ~= nil
+end
+
+-------------------------------------------------
+-- Movement
+-------------------------------------------------
+local activeTween
+
+local function MoveTo(cf)
+    if not hrp then return end
+
+    if activeTween then
+        activeTween:Cancel()
+    end
+
+    local dist = (cf.Position - hrp.Position).Magnitude
+
+    activeTween = TweenService:Create(
+        hrp,
+        TweenInfo.new(dist / 450, Enum.EasingStyle.Linear),
+        {CFrame = cf}
+    )
+
+    activeTween:Play()
+end
+
+local currentTween
+
+local function toTarget(cf)
+    if not hrp or not hrp.Parent then return end
+
+    -- Don't restart if already going to almost the same place
+    if currentTween and currentTween.PlaybackState == Enum.PlaybackState.Playing then
+        local currentGoal = currentTween:GetAttribute("Goal")
+        if currentGoal and (currentGoal - cf.Position).Magnitude < 8 then
+            return
+        end
+    end
+
+    if currentTween then
+        currentTween:Cancel()
+        currentTween = nil
+    end
+
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    hrp.AssemblyAngularVelocity = Vector3.zero
+
+    local speed = math.max(getgenv().TweenSpeed or 400, 1)
+    local height = 0 -- fly height over walls
+
+    local startPos = hrp.Position
+    local endPos = cf.Position
+
+    -- High point is based on the TARGET (stops infinite climbing)
+    local highPos = Vector3.new(endPos.X, math.max(startPos.Y, endPos.Y) + height, endPos.Z)
+
+    local function tweenTo(pos, callback)
+        local dist = (pos - hrp.Position).Magnitude
+        if dist < 1.5 then
+            if callback then callback() end
+            return
+        end
+
+        local duration = dist / speed
+        local targetCF = CFrame.new(pos) * (hrp.CFrame - hrp.CFrame.Position)
+
+        currentTween = TweenService:Create(
+            hrp,
+            TweenInfo.new(duration, Enum.EasingStyle.Linear),
+            {CFrame = targetCF}
+        )
+
+        currentTween:SetAttribute("Goal", endPos)
+
+        currentTween.Completed:Connect(function(state)
+            if state == Enum.PlaybackState.Completed then
+                if callback then
+                    callback()
+                else
+                    currentTween = nil
+                end
+            end
+        end)
+
+        currentTween:Play()
+    end
+
+    local horizontalDist = (Vector3.new(startPos.X, 0, startPos.Z) - Vector3.new(endPos.X, 0, endPos.Z)).Magnitude
+
+    if horizontalDist > 25 then
+        -- Far → go high above target first, then down
+        tweenTo(highPos, function()
+            tweenTo(endPos)
+        end)
+    else
+        -- Close → just go straight
+        tweenTo(endPos)
+    end
+end
+-------------------------------------------------
+-- Noclip
+-------------------------------------------------
+local bv
+
+RunService.Stepped:Connect(function()
+    if not getgenv().AutoOre then return end
+    if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+
+    for _, part in pairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            part.CanCollide = false
+        end
+    end
+
+    if not bv or bv.Parent ~= char.HumanoidRootPart then
+        bv = Instance.new("BodyVelocity")
+        bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+        bv.Velocity = Vector3.zero
+        bv.Parent = char.HumanoidRootPart
+    end
+end)
+
+-------------------------------------------------
+-- Get Closest Ore
+-------------------------------------------------
+local function GetClosestOre()
+    --if not getgenv().SelectedOre then return end
+    if not char then return end
+
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+
+    local closestOre = nil
+    local closestDistance = math.huge
+
+    for _, ore in ipairs(workspace.Ores:GetChildren()) do
+        --if ore.Name == getgenv().SelectedOre
+        if ore:FindFirstChild("HP")
+        and ore.HP.Value > 0 then
+
+            local orePos
+
+            if ore:FindFirstChild("Main") then
+                orePos = ore.Main.Position
+            else
+                orePos = ore:GetPivot().Position
+            end
+
+            local distance = (root.Position - orePos).Magnitude
+
+            if distance < closestDistance then
+                closestDistance = distance
+                closestOre = ore
+            end
+        end
+    end
+
+    return closestOre, closestDistance
+end
+
+-------------------------------------------------
+-- ESP
+-------------------------------------------------
+local Highlights = {}
+
+local function ClearESP()
+    for ore, hl in pairs(Highlights) do
+        if hl then
+            hl:Destroy()
+        end
+    end
+
+    table.clear(Highlights)
+end
+
+local function CreateESP(ore, color)
+    if not ore then return end
+
+    if not Highlights[ore] then
+        local hl = Instance.new("Highlight")
+        hl.FillTransparency = 0.5
+        hl.OutlineTransparency = 0
+        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        hl.Parent = ore
+        Highlights[ore] = hl
+    end
+
+    Highlights[ore].FillColor = color
+    Highlights[ore].OutlineColor = color
+end
+
+local function UpdateESP()
+    if not getgenv().SelectedOre then
+        ClearESP()
+        return
+    end
+
+    local closestOre = GetClosestOre()
+
+    for _, ore in ipairs(workspace.Ores:GetChildren()) do
+        local isValid =
+            --ore.Name == getgenv().SelectedOre
+                 ore:FindFirstChild("HP")
+            and ore.HP.Value > 0
+
+        if isValid then
+            if ore == closestOre then
+                CreateESP(ore, Color3.fromRGB(0,255,0))
+            else
+                CreateESP(ore, Color3.fromRGB(255,0,0))
+            end
+        else
+            if Highlights[ore] then
+                Highlights[ore]:Destroy()
+                Highlights[ore] = nil
+            end
+        end
+    end
+end
+
+-------------------------------------------------
+-- Target CF
+-------------------------------------------------
+local function GetOreTargetCF(ore)
+    if not ore then return end
+
+    local targetPart
+
+    if ore:FindFirstChild("Main") then
+        if ore:FindFirstChild("Ores") then
+            if ore.Ores.Transparency <= 0 then
+                targetPart = ore.Main
+            end
+        else
+            if ore.Main.Transparency ~= 1 then
+                targetPart = ore.Main
+            end
+        end
+    end
+
+    if not targetPart then return end
+
+    return CFrame.new(targetPart.Position)
+        * CFrame.Angles(math.rad(-90), 0, 0)
+end
+
+-------------------------------------------------
+-- Anti Stuck
+-------------------------------------------------
+local lastPos = nil
+local stuckTime = 0
+
+local function AntiStuck(dt)
+    if not hrp then return end
+
+    if not lastPos then
+        lastPos = hrp.Position
+        return
+    end
+
+    if (hrp.Position - lastPos).Magnitude < 0.05 then
+        stuckTime += dt
+
+        if stuckTime > 1 then
+            hrp.CFrame *= CFrame.new(0, 0, -2)
+            stuckTime = 0
+        end
+    else
+        stuckTime = 0
+    end
+
+    lastPos = hrp.Position
+end
+EquipPickaxe()
+-------------------------------------------------
+-- Main Loop
+-------------------------------------------------
+RunService.Heartbeat:Connect(function(dt)
+    UpdateESP()
+
+    if not getgenv().AutoOre then return end
+    --if not getgenv().SelectedOre then return end
+    if not char then return end
+
+    hrp = char:FindFirstChild("HumanoidRootPart")
+    hum = char:FindFirstChildOfClass("Humanoid")
+
+    if not hrp or not hum then return end
+
+    --EquipPickaxe()
+
+    local ore, dist = GetClosestOre()
+    if not ore then return end
+
+    local targetCF = GetOreTargetCF(ore)
+    if not targetCF then return end
+
+	
+
+    --AntiStuck(dt)
+	local args = {
+    [1] = "RightWeapon"
+}
+
+game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("RemoveWeapon"):FireServer(unpack(args))
+local args = {
+    [1] = "RightWeapon",
+    [2] = "FrenzyPickaxe",
+    [3] = "FrenzyPickaxe"
+}
+
+game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("AddWeapon"):FireServer(unpack(args))
+
+    touchClosestMarker()
+    --MoveTo(targetCF)
+    toTarget(targetCF)
+
+    local pickaxe = char:FindFirstChild("FrenzyPickaxe")
+    if pickaxe
+    and pickaxe:FindFirstChild("SwordScript")
+    and pickaxe.SwordScript:FindFirstChild("Activate") then
+        pickaxe.SwordScript.Activate:FireServer()
+    end
+end)
+
+-------------------------------------------------
+-- Toggle
+-------------------------------------------------
+toggle.MouseButton1Click:Connect(function()
+    getgenv().AutoOre = not getgenv().AutoOre
+    toggle.Text = "Auto Farm: " .. (getgenv().AutoOre and "ON" or "OFF")
+
+    if not getgenv().AutoOre then
+        if activeTween then
+            activeTween:Cancel()
+            activeTween = nil
+        end
+
+        if bv then
+            bv:Destroy()
+            bv = nil
+        end
+    end
+end)
